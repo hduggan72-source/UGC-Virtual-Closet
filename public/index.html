@@ -433,8 +433,8 @@ header h1 { font-family: 'Cormorant Garamond', serif; font-size: 1.7rem; font-we
         <label class="provider-radio" id="prov-google">
           <input type="radio" name="imgprov" value="google" onchange="selectProvider('google')">
           <span>
-            <div class="prov-name">Google Nano Banana</div>
-            <div class="prov-model">gemini-2.5-flash-image</div>
+            <div class="prov-name">Google Nano Banana 3</div>
+            <div class="prov-model">gemini-nano-banana-3</div>
           </span>
           <span class="prov-avail" id="pavail-google">—</span>
         </label>
@@ -1333,7 +1333,7 @@ async function generateImage() {
   }
 }
 
-function providerLabel(p) { return { openai:'GPT-Image-2.5 Flare', google:'Nano Banana' }[p] || p; }
+function providerLabel(p) { return { openai:'GPT-Image-2.5 Flare', google:'Nano Banana 3' }[p] || p; }
 
 function saveToCloset() {
   if (!currentResultB64) return;

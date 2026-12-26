@@ -288,7 +288,7 @@ app.post('/api/generate/openai', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────
-// GOOGLE GEMINI 2.5 FLASH IMAGE ("Nano Banana")
+// GOOGLE NANO BANANA 3 (gemini-nano-banana-3)
 // Key goes in x-goog-api-key HEADER, not ?key= query param
 // ─────────────────────────────────────────────
 app.post('/api/generate/google', async (req, res) => {
@@ -296,7 +296,7 @@ app.post('/api/generate/google', async (req, res) => {
   if (!process.env.GOOGLE_API_KEY) return res.status(503).json({ error: 'No GOOGLE_API_KEY' });
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent`;
 
     const parts = [{ text: prompt }];
     if (avatarBase64) {
@@ -328,7 +328,7 @@ app.post('/api/generate/google', async (req, res) => {
     const data = await r.json();
     if (!r.ok) return res.status(r.status).json({ error: data.error?.message || 'Google Gemini error' });
 
-    const imgPart = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+    const imgPart = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData && !p.thought); // skip draft "thought" images
     const b64 = imgPart?.inlineData?.data;
     if (!b64) return res.status(500).json({ error: 'No image returned from Gemini' });
 
