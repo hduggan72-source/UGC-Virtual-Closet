@@ -335,7 +335,6 @@ header h1 { font-family: 'Cormorant Garamond', serif; font-size: 1.7rem; font-we
   <div class="provider-status">
     <span class="prov-badge"><span class="prov-dot" id="dot-anthropic"></span>Claude</span>
     <span class="prov-badge"><span class="prov-dot" id="dot-openai"></span>OpenAI</span>
-    <span class="prov-badge"><span class="prov-dot" id="dot-grok"></span>Grok</span>
     <span class="prov-badge"><span class="prov-dot" id="dot-google"></span>Google</span>
   </div>
   <span class="spacer"></span>
@@ -438,14 +437,6 @@ header h1 { font-family: 'Cormorant Garamond', serif; font-size: 1.7rem; font-we
             <div class="prov-model">gemini-2.5-flash-image</div>
           </span>
           <span class="prov-avail" id="pavail-google">—</span>
-        </label>
-        <label class="provider-radio" id="prov-grok">
-          <input type="radio" name="imgprov" value="grok" onchange="selectProvider('grok')">
-          <span>
-            <div class="prov-name">xAI Grok Quality</div>
-            <div class="prov-model">grok-imagine-image-quality</div>
-          </span>
-          <span class="prov-avail" id="pavail-grok">—</span>
         </label>
       </div>
     </div>
@@ -654,11 +645,11 @@ async function checkHealth() {
 }
 
 function updateProviderUI() {
-  for (const key of ['anthropic','openai','grok','google']) {
+  for (const key of ['anthropic','openai','google']) {
     const dot = document.getElementById(`dot-${key}`);
     if (dot) dot.className = 'prov-dot ' + (serverProviders[key] ? 'ok' : '');
   }
-  for (const prov of ['openai','grok','google']) {
+  for (const prov of ['openai','google']) {
     const el = document.getElementById(`pavail-${prov}`);
     if (!el) continue;
     el.textContent = serverProviders[prov] ? '✓ Ready' : 'No key';
@@ -1342,7 +1333,7 @@ async function generateImage() {
   }
 }
 
-function providerLabel(p) { return { openai:'GPT-Image-2.5 Flare', grok:'Grok Quality', google:'Nano Banana' }[p] || p; }
+function providerLabel(p) { return { openai:'GPT-Image-2.5 Flare', google:'Nano Banana' }[p] || p; }
 
 function saveToCloset() {
   if (!currentResultB64) return;

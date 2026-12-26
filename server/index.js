@@ -17,7 +17,6 @@ app.get('/api/health', (req, res) => {
     providers: {
       anthropic: !!process.env.ANTHROPIC_API_KEY,
       openai:    !!process.env.OPENAI_API_KEY,
-      grok:      !!process.env.GROK_API_KEY,
       google:    !!process.env.GOOGLE_API_KEY,
     }
   });
@@ -285,38 +284,6 @@ app.post('/api/generate/openai', async (req, res) => {
       if (!b64) return res.status(500).json({ error: 'No image returned from OpenAI' });
       return res.json({ imageBase64: b64 });
     }
-  } catch(e) { res.status(500).json({ error: e.message }); }
-});
-
-// ─────────────────────────────────────────────
-// xAI GROK — grok-imagine-image-quality
-// Uses aspect_ratio + resolution, NOT size (xAI does not accept "size")
-// ─────────────────────────────────────────────
-app.post('/api/generate/grok', async (req, res) => {
-  const { prompt, aspectRatio = '1:1' } = req.body;
-  if (!process.env.GROK_API_KEY) return res.status(503).json({ error: 'No GROK_API_KEY' });
-  try {
-    const r = await fetch('https://api.x.ai/v1/images/generations', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.GROK_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: 'grok-imagine-image-quality',
-        prompt,
-        n: 1,
-        aspect_ratio: aspectRatio,
-        resolution: '2k',
-      })
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(r.status).json({ error: data.error?.message || 'Grok error' });
-    const imageUrl = data.data?.[0]?.url;
-    if (!imageUrl) return res.status(500).json({ error: 'No image URL from Grok' });
-    const imgRes = await fetch(imageUrl);
-    const buffer = await imgRes.arrayBuffer();
-    res.json({ imageBase64: Buffer.from(buffer).toString('base64') });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
