@@ -24,23 +24,42 @@ app.get('/api/health', (req, res) => {
 });
 
 // ─────────────────────────────────────────────
-// AUTO-NAME + CATEGORIZE OUTFIT (Claude Haiku)
+// CLAUDE (Sonnet 5.6)
+// Thinking is always on and counts toward max_tokens, so leave headroom.
+// ─────────────────────────────────────────────
+async function callClaude(system, content) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': process.env.ANTHROPIC_API_KEY,
+      'anthropic-version': '2023-06-01',
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-5-6',
+      max_tokens: 4000,
+      output_config: { effort: 'low' },
+      fallbacks: 'default', // retry safety declines on a fallback model
+      system,
+      messages: [{ role: 'user', content }]
+    })
+  });
+  const data = await r.json();
+  if (!r.ok) return { status: r.status, error: data.error?.message || 'Claude error' };
+  // Don't pass a refused or cut-off reply on as a result
+  if (data.stop_reason !== 'end_turn') return { status: 502, error: `Claude stopped early (${data.stop_reason})` };
+  return { text: data.content?.filter(b => b.type === 'text').map(b => b.text).join('').trim() || '' };
+}
+
+// ─────────────────────────────────────────────
+// AUTO-NAME + CATEGORIZE OUTFIT (Claude)
 // ─────────────────────────────────────────────
 app.post('/api/name-outfit', async (req, res) => {
   const { imageBase64, mediaType } = req.body;
   if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'No ANTHROPIC_API_KEY' });
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 100,
-        system: `You are a fashion stylist categorizing a closet image. Respond with ONLY valid JSON, no other text, in this exact format:
+    const result = await callClaude(`You are a fashion stylist categorizing a closet image. Respond with ONLY valid JSON, no other text, in this exact format:
 {"name": "Short Outfit Name", "category": "one-of-the-categories-below"}
 
 Categories (pick the single best match):
@@ -55,16 +74,14 @@ Categories (pick the single best match):
 - "bag" — handbags, purses, clutches
 - "accessory" — belts, scarves, hats, sunglasses, other accessories
 
-The name should be 3-5 words, title case, no punctuation at the end.`,
-        messages: [{ role: 'user', content: [
-          { type: 'image', source: { type: 'base64', media_type: mediaType || 'image/jpeg', data: imageBase64 } },
-          { type: 'text', text: 'Name and categorize this closet image.' }
-        ]}]
-      })
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(r.status).json({ error: data.error?.message || 'Claude error' });
-    const raw = data.content?.find(b => b.type === 'text')?.text?.trim() || '{}';
+The name should be 3-5 words, title case, no punctuation at the end.`, [
+        { type: 'image', source: { type: 'base64', media_type: mediaType || 'image/jpeg', data: imageBase64 } },
+        { type: 'text', text: 'Name and categorize this closet image.' }
+      ]);
+    // 502 = refused or cut off: send a placeholder name so the card doesn't stay on "Naming…"
+    if (result.status === 502) return res.json({ name: 'Untitled Outfit', category: 'full-look' });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    const raw = result.text || '{}';
     let parsed;
     try {
       const cleaned = raw.replace(/```json\n?|```\n?/g, '').trim();
@@ -77,32 +94,18 @@ The name should be 3-5 words, title case, no punctuation at the end.`,
 });
 
 // ─────────────────────────────────────────────
-// ANALYZE AVATAR → DETAILED DESCRIPTOR (Claude Sonnet)
+// ANALYZE AVATAR → DETAILED DESCRIPTOR (Claude)
 // ─────────────────────────────────────────────
 app.post('/api/analyze-avatar', async (req, res) => {
   const { imageBase64, mediaType } = req.body;
   if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'No ANTHROPIC_API_KEY' });
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 200,
-        system: `You are an AI image prompt specialist. Analyze this person photo and write a precise physical descriptor for use in AI image generation prompts. Focus on: skin tone, hair color and style, eye color, face shape, height/body type, distinctive features. Write in natural language as a descriptor phrase, not a list. Be specific and detailed. Max 80 words. Output ONLY the descriptor, nothing else.`,
-        messages: [{ role: 'user', content: [
-          { type: 'image', source: { type: 'base64', media_type: mediaType || 'image/jpeg', data: imageBase64 } },
-          { type: 'text', text: 'Describe this person in detail for AI image generation.' }
-        ]}]
-      })
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(r.status).json({ error: data.error?.message || 'Claude error' });
-    res.json({ descriptor: data.content?.find(b => b.type === 'text')?.text?.trim() || '' });
+    const result = await callClaude(`You are an AI image prompt specialist. Analyze this person photo and write a precise physical descriptor for use in AI image generation prompts. Focus on: skin tone, hair color and style, eye color, face shape, height/body type, distinctive features. Write in natural language as a descriptor phrase, not a list. Be specific and detailed. Max 80 words. Output ONLY the descriptor, nothing else.`, [
+        { type: 'image', source: { type: 'base64', media_type: mediaType || 'image/jpeg', data: imageBase64 } },
+        { type: 'text', text: 'Describe this person in detail for AI image generation.' }
+      ]);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json({ descriptor: result.text });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -151,28 +154,14 @@ app.post('/api/analyze-look', async (req, res) => {
   });
 
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 400,
-        system: 'You are a professional fashion stylist and AI image prompt engineer. You combine multiple individual clothing pieces into one cohesive, realistic styled outfit description. Output ONLY the prompt text. Max 180 words.',
-        messages: [{ role: 'user', content }]
-      })
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(r.status).json({ error: data.error?.message || 'Claude error' });
-    res.json({ prompt: data.content?.find(b => b.type === 'text')?.text?.trim() || '' });
+    const result = await callClaude('You are a professional fashion stylist and AI image prompt engineer. You combine multiple individual clothing pieces into one cohesive, realistic styled outfit description. Output ONLY the prompt text. Max 180 words.', content);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json({ prompt: result.text });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
 // ─────────────────────────────────────────────
-// ANALYZE OUTFIT → PROMPT (Claude Sonnet)
+// ANALYZE OUTFIT → PROMPT (Claude)
 // ─────────────────────────────────────────────
 app.post('/api/analyze-outfit', async (req, res) => {
   const { imageBase64, mediaType, avatarDesc, avatarStyle, platform, mood, framing } = req.body;
@@ -201,29 +190,15 @@ app.post('/api/analyze-outfit', async (req, res) => {
   const platText  = platformMap[platform] || platformMap.Instagram;
 
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 350,
-        system: 'You are a professional fashion stylist and AI image prompt engineer. Analyze outfit images and write precise vivid image generation prompts. Output ONLY the prompt text. Max 150 words.',
-        messages: [{ role: 'user', content: [
-          { type: 'image', source: { type: 'base64', media_type: mediaType || 'image/jpeg', data: imageBase64 } },
-          {
-            type: 'text',
-            text: `Write an AI image generation prompt showing a woman who looks exactly like this: ${subject}${styleNote}, wearing this exact outfit. Shot framing: ${framing || '3/4 shot, head to mid-thigh'}. Mood: ${moodText}. Platform: ${platText}. Include specific outfit details visible in the image. The subject's physical appearance must match the descriptor closely. End with: high resolution, professional fashion photography, 8k.`
-          }
-        ]}]
-      })
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(r.status).json({ error: data.error?.message || 'Claude error' });
-    res.json({ prompt: data.content?.find(b => b.type === 'text')?.text?.trim() || '' });
+    const result = await callClaude('You are a professional fashion stylist and AI image prompt engineer. Analyze outfit images and write precise vivid image generation prompts. Output ONLY the prompt text. Max 150 words.', [
+        { type: 'image', source: { type: 'base64', media_type: mediaType || 'image/jpeg', data: imageBase64 } },
+        {
+          type: 'text',
+          text: `Write an AI image generation prompt showing a woman who looks exactly like this: ${subject}${styleNote}, wearing this exact outfit. Shot framing: ${framing || '3/4 shot, head to mid-thigh'}. Mood: ${moodText}. Platform: ${platText}. Include specific outfit details visible in the image. The subject's physical appearance must match the descriptor closely. End with: high resolution, professional fashion photography, 8k.`
+        }
+      ]);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json({ prompt: result.text });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
